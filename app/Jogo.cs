@@ -1,8 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.Win32;
@@ -13,28 +16,30 @@ namespace TrainerSteelArtery
     {
         public bool Pronto;
         public bool Falhou;
-        public int Comando;
+        public long Comando;
         public string Mensagem = "";
         public HashSet<string> Ligados = new HashSet<string>();
     }
 
-    // Acha, abre e conversa com o jogo. Só escreve em %LOCALAPPDATA%\TrainerSteelArtery.
+    // Acha o jogo, conecta o trainer a ele e troca mensagens por arquivos.
+    // Só escreve em %LOCALAPPDATA%\TrainerSteelArtery.
     sealed class Jogo
     {
         const string AppId = "3602030";
-        const string NomeExe = "Steel Artery Train City Builder.exe";
-        const string NomeProcesso = "Steel Artery Train City Builder";
+        const string NomePadrao = "Steel Artery Train City Builder";
 
         static readonly string Pasta = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TrainerSteelArtery");
         static readonly string PastaSessao = Path.Combine(Pasta, "sessao");
         static readonly string ArquivoCaminho = Path.Combine(Pasta, "jogo.txt");
+        static readonly DateTime Marco = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
         Process processo;
-        int ultimoComando;
+        IntPtr gancho;
+        uint threadDoJogo;
+        long ultimoComando;
 
         public string Caminho { get; private set; }
-        public DateTime AbertoEm { get; private set; }
 
         public static string ArquivoErros
         {
@@ -91,67 +96,95 @@ namespace TrainerSteelArtery
                     bibliotecas.Add(m.Groups[1].Value.Replace(@"\\", @"\"));
             }
             foreach (string biblioteca in bibliotecas)
-                yield return Path.Combine(biblioteca, @"steamapps\common", NomeProcesso, NomeExe);
+                yield return Path.Combine(biblioteca, @"steamapps\common", NomePadrao, NomePadrao + ".exe");
         }
 
-        public static bool AbertoPorFora()
+        // Procura o jogo aberto, não importa quem o abriu.
+        public bool Procurar()
         {
-            return Process.GetProcessesByName(NomeProcesso).Length > 0;
+            string nome = Caminho == null ? NomePadrao : Path.GetFileNameWithoutExtension(Caminho);
+            Process[] achados = Process.GetProcessesByName(nome);
+            processo = achados.Length > 0 ? achados[0] : null;
+            return processo != null;
         }
 
-        public static bool SteamAberta()
-        {
-            return Process.GetProcessesByName("steam").Length > 0;
-        }
-
+        // Pela Steam, para ela contar o tempo de jogo e sincronizar os saves.
         public void Abrir()
         {
-            PrepararSessao();
-            ultimoComando = 0;
-
-            ProcessStartInfo info = new ProcessStartInfo(Caminho);
-            info.WorkingDirectory = Path.GetDirectoryName(Caminho);
-            info.UseShellExecute = false;
-            // O Lua do jogo procura módulos também aqui; ";;" mantém os caminhos padrão.
-            info.EnvironmentVariables["LUA_PATH"] = Path.Combine(PastaSessao, "?.lua") + ";;";
-            info.EnvironmentVariables["TRAINER_SA_PASTA"] = PastaSessao;
-            // A Steam define estas duas quando é ela quem abre o jogo.
-            info.EnvironmentVariables["SteamAppId"] = AppId;
-            info.EnvironmentVariables["SteamGameId"] = AppId;
-            // Em tela cheia, o jogo continua visível atrás da janela do trainer.
-            info.EnvironmentVariables["SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS"] = "0";
-
-            processo = Process.Start(info);
-            AbertoEm = DateTime.Now;
+            bool daSteam = Caminho.IndexOf(@"\steamapps\", StringComparison.OrdinalIgnoreCase) >= 0;
+            ProcessStartInfo info = new ProcessStartInfo(daSteam ? "steam://rungameid/" + AppId : Caminho);
+            info.UseShellExecute = true;
+            if (!daSteam) info.WorkingDirectory = Path.GetDirectoryName(Caminho);
+            Process.Start(info);
         }
 
-        static void PrepararSessao()
+        // Prepara os arquivos e registra o gancho descrito em nativo/ponte.c.
+        public void Conectar(IntPtr janela)
         {
-            LimparSessao();
             Directory.CreateDirectory(Path.Combine(PastaSessao, "trainer_sa"));
-            Assembly programa = Assembly.GetExecutingAssembly();
-            Extrair(programa, "luasteam.lua", "luasteam.lua");
-            foreach (string nome in new string[] { "init.lua", "cheats.lua", "bridge.lua" })
-                Extrair(programa, nome, Path.Combine("trainer_sa", nome));
+            File.Delete(Path.Combine(PastaSessao, "estado.txt"));
+            File.Delete(ArquivoErros);
             File.WriteAllText(Path.Combine(PastaSessao, "comandos.txt"), "");
+            File.WriteAllBytes(Path.Combine(PastaSessao, "anexar.lua"), Recurso("anexar.lua"));
+            foreach (string nome in new string[] { "init.lua", "cheats.lua", "bridge.lua" })
+                File.WriteAllBytes(Path.Combine(PastaSessao, "trainer_sa", nome), Recurso(nome));
+
+            IntPtr ponte = LoadLibrary(ExtrairPonte());
+            if (ponte == IntPtr.Zero) throw new Win32Exception();
+            uint pid;
+            threadDoJogo = GetWindowThreadProcessId(janela, out pid);
+            gancho = SetWindowsHookEx(GanchoDeMensagens, GetProcAddress(ponte, "Gancho"), ponte, threadDoJogo);
+            if (gancho == IntPtr.Zero) throw new Win32Exception();
+            Chamar();
         }
 
-        static void Extrair(Assembly programa, string recurso, string destino)
+        // Repetir é seguro: a ponte ignora o pedido se já estiver trabalhando.
+        public void Chamar()
         {
-            using (Stream origem = programa.GetManifestResourceStream(recurso))
-            using (FileStream saida = File.Create(Path.Combine(PastaSessao, destino)))
-                origem.CopyTo(saida);
+            PostThreadMessage(threadDoJogo, RegisterWindowMessage("TrainerSteelArtery.Conectar"), IntPtr.Zero, IntPtr.Zero);
         }
 
-        static void LimparSessao()
+        public void SoltarGancho()
         {
-            if (Directory.Exists(PastaSessao)) Directory.Delete(PastaSessao, true);
+            if (gancho == IntPtr.Zero) return;
+            UnhookWindowsHookEx(gancho);
+            gancho = IntPtr.Zero;
+        }
+
+        // O jogo mantém a DLL aberta até fechar. O nome muda com o conteúdo, para
+        // uma versão nova do trainer não precisar escrever por cima dela.
+        static string ExtrairPonte()
+        {
+            byte[] dll = Recurso("ponte.dll");
+            string marca;
+            using (SHA256 sha = SHA256.Create())
+                marca = BitConverter.ToString(sha.ComputeHash(dll), 0, 6).Replace("-", "");
+            string destino = Path.Combine(Pasta, "ponte-" + marca + ".dll");
+            foreach (string antiga in Directory.GetFiles(Pasta, "ponte-*.dll"))
+            {
+                if (string.Equals(antiga, destino, StringComparison.OrdinalIgnoreCase)) continue;
+                try { File.Delete(antiga); }
+                catch (UnauthorizedAccessException) { } // ainda em uso por um jogo aberto
+            }
+            if (!File.Exists(destino)) File.WriteAllBytes(destino, dll);
+            return destino;
+        }
+
+        static byte[] Recurso(string nome)
+        {
+            using (Stream origem = Assembly.GetExecutingAssembly().GetManifestResourceStream(nome))
+            using (MemoryStream memoria = new MemoryStream())
+            {
+                origem.CopyTo(memoria);
+                return memoria.ToArray();
+            }
         }
 
         // Devolve o número da ordem, para saber quando o jogo já a cumpriu.
-        public int Mandar(string acao, string id)
+        public long Mandar(string acao, string id)
         {
-            ultimoComando++;
+            long agora = (long)(DateTime.UtcNow - Marco).TotalMilliseconds;
+            ultimoComando = Math.Max(ultimoComando + 1, agora);
             string linha = ultimoComando + " " + acao + " " + id + "\n";
             using (FileStream f = new FileStream(Path.Combine(PastaSessao, "comandos.txt"),
                 FileMode.Append, FileAccess.Write, FileShare.ReadWrite))
@@ -177,6 +210,10 @@ namespace TrainerSteelArtery
             {
                 return null;
             }
+            catch (UnauthorizedAccessException)
+            {
+                return null;
+            }
             if (!texto.EndsWith("fim\n")) return null;
 
             Estado estado = new Estado();
@@ -189,7 +226,7 @@ namespace TrainerSteelArtery
                 {
                     case "pronto": estado.Pronto = valor == "1"; break;
                     case "falha": estado.Falhou = true; break;
-                    case "comando": int.TryParse(valor, out estado.Comando); break;
+                    case "comando": long.TryParse(valor, out estado.Comando); break;
                     case "mensagem": estado.Mensagem = valor; break;
                     case "ligados":
                         foreach (string id in valor.Split(',')) if (id != "") estado.Ligados.Add(id);
@@ -204,7 +241,7 @@ namespace TrainerSteelArtery
         public static bool RemoverVersaoAntiga()
         {
             string dados = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), NomeProcesso);
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), NomePadrao);
             string entrada = Path.Combine(dados, @"data\game_modes.lua");
             if (!File.Exists(entrada) || !File.ReadAllText(entrada).Contains("trainer.init")) return false;
 
@@ -224,5 +261,22 @@ namespace TrainerSteelArtery
             if (Directory.Exists(pasta) && Directory.GetFileSystemEntries(pasta).Length == 0)
                 Directory.Delete(pasta);
         }
+
+        const int GanchoDeMensagens = 3; // WH_GETMESSAGE
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        static extern IntPtr LoadLibrary(string caminho);
+        [DllImport("kernel32.dll", CharSet = CharSet.Ansi, SetLastError = true)]
+        static extern IntPtr GetProcAddress(IntPtr modulo, string nome);
+        [DllImport("user32.dll", SetLastError = true)]
+        static extern IntPtr SetWindowsHookEx(int tipo, IntPtr funcao, IntPtr modulo, uint thread);
+        [DllImport("user32.dll")]
+        static extern bool UnhookWindowsHookEx(IntPtr gancho);
+        [DllImport("user32.dll")]
+        static extern uint GetWindowThreadProcessId(IntPtr janela, out uint processo);
+        [DllImport("user32.dll")]
+        static extern bool PostThreadMessage(uint thread, uint mensagem, IntPtr w, IntPtr l);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        static extern uint RegisterWindowMessage(string nome);
     }
 }

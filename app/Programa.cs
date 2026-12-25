@@ -7,7 +7,7 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Trainer Steel Artery")]
 [assembly: AssemblyProduct("Trainer Steel Artery")]
-[assembly: AssemblyVersion("2.0.1.0")]
+[assembly: AssemblyVersion("2.1.0.0")]
 
 namespace TrainerSteelArtery
 {
@@ -15,6 +15,14 @@ namespace TrainerSteelArtery
     {
         [DllImport("user32.dll")]
         static extern bool SetProcessDPIAware();
+        [DllImport("user32.dll")]
+        static extern bool AllowSetForegroundWindow(int processo);
+        [DllImport("user32.dll")]
+        static extern bool PostMessage(IntPtr janela, int mensagem, IntPtr w, IntPtr l);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        static extern int RegisterWindowMessage(string nome);
+
+        public static readonly int PedidoDeMostrar = RegisterWindowMessage("TrainerSteelArtery.Mostrar");
 
         // Segue a escala do Windows, mas encolhe se a janela não couber na tela.
         static float EscalaDaTela()
@@ -30,7 +38,13 @@ namespace TrainerSteelArtery
             bool primeiro;
             using (new Mutex(true, "TrainerSteelArtery", out primeiro))
             {
-                if (!primeiro) return;
+                if (!primeiro)
+                {
+                    // Já está aberto: pede para a outra janela aparecer.
+                    AllowSetForegroundWindow(-1);
+                    PostMessage((IntPtr)0xFFFF, PedidoDeMostrar, IntPtr.Zero, IntPtr.Zero);
+                    return;
+                }
                 SetProcessDPIAware();
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);

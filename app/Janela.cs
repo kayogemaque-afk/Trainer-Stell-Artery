@@ -20,15 +20,18 @@ namespace TrainerSteelArtery
         readonly List<Interruptor> interruptores = new List<Interruptor>();
         readonly List<Botao> acoes = new List<Botao>();
         readonly List<KeyValuePair<string, Point>> titulos = new List<KeyValuePair<string, Point>>();
-        readonly Dictionary<string, int> pendentes = new Dictionary<string, int>();
+        readonly Dictionary<string, long> pendentes = new Dictionary<string, long>();
         readonly Botao abrir = new Botao("Abrir jogo");
+        readonly Botao escolher = new Botao("Escolher .exe");
 
         Situacao situacao = Situacao.Fechado;
         string mensagem = AvisoConquistas;
+        bool conectado;     // o gancho está no jogo, com ou sem resposta ainda
         bool respondeu;
-        bool sessaoAtiva;
+        bool precisaReabrir; // o jogo aberto ainda tem a primeira versão do trainer
+        DateTime conectadoEm, proximaBusca, proximaChamada;
 
-        enum Situacao { Fechado, Esperando, Pronto }
+        enum Situacao { Fechado, Conectando, Esperando, Pronto }
 
         public Janela()
         {
@@ -89,6 +92,10 @@ namespace TrainerSteelArtery
             abrir.BackColor = Tema.Chapa;
             abrir.Click += delegate { AbrirJogo(); };
             Colocar(abrir, Largura - Margem - 150, 46, 150, 40);
+            escolher.BackColor = Tema.Chapa;
+            escolher.Click += delegate { EscolherJogo(); };
+            dicas.SetToolTip(escolher, "Escolhe o .exe do jogo e guarda para as próximas vezes");
+            Colocar(escolher, Largura - Margem - 150 - 10 - 130, 46, 130, 40);
 
             BotaoJanela fechar = new BotaoJanela(true);
             fechar.Click += delegate { Close(); };
@@ -111,65 +118,48 @@ namespace TrainerSteelArtery
         protected override void OnShown(EventArgs e)
         {
             base.OnShown(e);
+            jogo.Localizar();
             try
             {
-                if (Jogo.RemoverVersaoAntiga()) Avisar("Versão antiga do trainer removida da pasta do jogo.");
+                if (Jogo.RemoverVersaoAntiga())
+                {
+                    precisaReabrir = jogo.Procurar();
+                    Avisar(precisaReabrir ? "Versão antiga removida. Feche o jogo e abra de novo para usar esta."
+                        : "Versão antiga do trainer removida da pasta do jogo.");
+                }
             }
             catch (Exception erro)
             {
-                Avisar("Feche o jogo para eu remover a versão antiga. " + erro.Message);
+                Avisar("Não consegui remover a versão antiga do trainer. " + erro.Message);
             }
-            jogo.Localizar();
-            if (jogo.Caminho == null) Avisar("Não achei o jogo. Clique em Localizar jogo e escolha o .exe dele.");
-            AtualizarBotaoAbrir();
         }
 
-        void AtualizarBotaoAbrir()
+        bool EscolherJogo()
         {
-            abrir.Text = situacao != Situacao.Fechado ? "Jogo aberto"
-                : jogo.Caminho == null ? "Localizar jogo" : "Abrir jogo";
-            abrir.Enabled = situacao == Situacao.Fechado;
+            using (OpenFileDialog escolha = new OpenFileDialog())
+            {
+                escolha.Title = "Escolha o .exe do Steel Artery";
+                escolha.Filter = "Programas|*.exe";
+                if (jogo.Caminho != null) escolha.InitialDirectory = Path.GetDirectoryName(jogo.Caminho);
+                if (escolha.ShowDialog(this) != DialogResult.OK) return false;
+                jogo.DefinirCaminho(escolha.FileName);
+            }
+            Avisar("Jogo guardado: " + jogo.Caminho);
+            return true;
         }
 
         void AbrirJogo()
         {
-            if (jogo.Caminho == null)
-            {
-                using (OpenFileDialog escolha = new OpenFileDialog())
-                {
-                    escolha.Title = "Escolha o Steel Artery Train City Builder.exe";
-                    escolha.Filter = "Steel Artery|Steel Artery*.exe";
-                    if (escolha.ShowDialog(this) != DialogResult.OK) return;
-                    jogo.DefinirCaminho(escolha.FileName);
-                }
-                Avisar("Jogo encontrado. Clique em Abrir jogo.");
-                AtualizarBotaoAbrir();
-                return;
-            }
-            if (Jogo.AbertoPorFora())
-            {
-                Avisar("O jogo já está aberto. Salve, feche e abra por aqui.");
-                return;
-            }
+            if (jogo.Caminho == null && !EscolherJogo()) return;
             try
             {
-                // A versão antiga e esta não podem rodar juntas.
-                Jogo.RemoverVersaoAntiga();
                 jogo.Abrir();
+                Avisar("Abrindo o jogo.");
             }
             catch (Exception erro)
             {
-                Avisar("Não consegui abrir o jogo. " + erro.Message);
-                return;
+                Avisar("Não consegui abrir o jogo. Abra pela Steam. " + erro.Message);
             }
-            sessaoAtiva = true;
-            respondeu = false;
-            pendentes.Clear();
-            if (!RegisterHotKey(Handle, 1, SemRepetir, (uint)Keys.F10))
-                Avisar("Outro programa usa a tecla F10. Troque de janela com Alt+Tab.");
-            else if (Jogo.SteamAberta()) Avisar("Abrindo o jogo.");
-            else Avisar("Abrindo sem a Steam: conquistas e nuvem ficam desligadas.");
-            Mudar(Situacao.Esperando);
         }
 
         void Mudar(Situacao nova)
@@ -177,7 +167,8 @@ namespace TrainerSteelArtery
             if (situacao == nova) return;
             situacao = nova;
             Permitir(nova == Situacao.Pronto);
-            AtualizarBotaoAbrir();
+            abrir.Enabled = escolher.Enabled = nova == Situacao.Fechado;
+            abrir.Text = nova == Situacao.Fechado ? "Abrir jogo" : "Jogo aberto";
             Invalidate();
         }
 
@@ -222,26 +213,20 @@ namespace TrainerSteelArtery
 
         void Atualizar()
         {
-            if (!sessaoAtiva) return;
-
-            if (!jogo.Aberto)
+            if (conectado && !jogo.Aberto) Desconectar();
+            if (!conectado)
             {
-                sessaoAtiva = false;
-                UnregisterHotKey(Handle, 1);
-                TopMost = false;
-                Mudar(Situacao.Fechado);
-                Avisar(respondeu ? "Jogo fechado."
-                    : "O jogo fechou antes de carregar. Abra a Steam e tente de novo.");
+                ProcurarJogo();
                 return;
             }
 
             Estado estado = jogo.LerEstado();
             if (estado == null)
             {
-                if (!respondeu && (DateTime.Now - jogo.AbertoEm).TotalSeconds > 60)
-                    Avisar("O jogo abriu, mas o trainer não carregou. Feche o jogo e tente de novo.");
+                if (!respondeu) Insistir();
                 return;
             }
+            jogo.SoltarGancho();
             if (estado.Falhou)
             {
                 respondeu = true;
@@ -260,7 +245,7 @@ namespace TrainerSteelArtery
 
             foreach (Interruptor i in interruptores)
             {
-                int numero;
+                long numero;
                 if (pendentes.TryGetValue(i.Funcao.Id, out numero) && numero > estado.Comando) continue;
                 i.Ligado = estado.Ligados.Contains(i.Funcao.Id);
             }
@@ -268,7 +253,7 @@ namespace TrainerSteelArtery
             {
                 foreach (Funcao f in grupo.UmaVez)
                 {
-                    int numero;
+                    long numero;
                     if (!pendentes.TryGetValue(f.Id, out numero) || numero > estado.Comando) continue;
                     pendentes.Remove(f.Id);
                     if (estado.Mensagem != "") Avisar(estado.Mensagem);
@@ -276,9 +261,61 @@ namespace TrainerSteelArtery
             }
         }
 
+        void ProcurarJogo()
+        {
+            if (DateTime.Now < proximaBusca) return;
+            proximaBusca = DateTime.Now.AddSeconds(1);
+            if (!jogo.Procurar())
+            {
+                precisaReabrir = false;
+                return;
+            }
+            IntPtr janela = jogo.JanelaDoJogo;
+            if (precisaReabrir || janela == IntPtr.Zero) return; // o jogo ainda vai criar a janela
+            try
+            {
+                jogo.Conectar(janela);
+            }
+            catch (Exception erro)
+            {
+                jogo.SoltarGancho();
+                Avisar("Não consegui conectar ao jogo. " + erro.Message);
+                return;
+            }
+            conectado = true;
+            respondeu = false;
+            conectadoEm = DateTime.Now;
+            proximaChamada = DateTime.Now.AddSeconds(2);
+            pendentes.Clear();
+            Mudar(Situacao.Conectando);
+            if (RegisterHotKey(Handle, 1, SemRepetir, (uint)Keys.F10)) Avisar("Jogo encontrado.");
+            else Avisar("Outro programa usa a tecla F10. Troque de janela com Alt+Tab.");
+        }
+
+        // O pedido pode se perder se o jogo estiver ocupado abrindo.
+        void Insistir()
+        {
+            if (DateTime.Now < proximaChamada) return;
+            proximaChamada = DateTime.Now.AddSeconds(2);
+            jogo.Chamar();
+            if ((DateTime.Now - conectadoEm).TotalSeconds > 60)
+                Avisar("O jogo não respondeu ao trainer. Feche o jogo e abra de novo.");
+        }
+
+        void Desconectar()
+        {
+            jogo.SoltarGancho();
+            conectado = false;
+            UnregisterHotKey(Handle, 1);
+            TopMost = false;
+            Mudar(Situacao.Fechado);
+            Avisar("Jogo fechado.");
+        }
+
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
-            if (jogo.Aberto) Mandar("desligar", "tudo");
+            jogo.SoltarGancho();
+            if (conectado && jogo.Aberto) Mandar("desligar", "tudo");
             base.OnFormClosing(e);
         }
 
@@ -301,11 +338,12 @@ namespace TrainerSteelArtery
             {
                 case Situacao.Pronto: texto = "Partida carregada. Funções liberadas."; luz = Tema.Verde; braco = 1f; break;
                 case Situacao.Esperando: texto = "Jogo aberto. Carregue ou comece uma partida."; luz = Tema.Latao; braco = 0.5f; break;
-                default: texto = "Abra o jogo por aqui para usar o trainer."; luz = Tema.Ferrugem; braco = 0f; break;
+                case Situacao.Conectando: texto = "Conectando ao jogo."; luz = Tema.Latao; braco = 0.25f; break;
+                default: texto = "Esperando o jogo. Abra pela Steam ou por aqui."; luz = Tema.Ferrugem; braco = 0f; break;
             }
             Tema.Semaforo(g, Tema.E(82), Tema.E(48), 52, braco, luz, true);
             int x = Tema.E(118);
-            int largura = Tema.E(Largura - Margem - 150 - 20) - x;
+            int largura = Tema.E(Largura - Margem - 150 - 10 - 130 - 20) - x;
             TextRenderer.DrawText(g, "Trainer Steel Artery", Tema.Titulo, new Rectangle(x, Tema.E(24), largura, Tema.E(36)), Tema.Vapor, linha);
             TextRenderer.DrawText(g, texto, Tema.Nome, new Rectangle(x, Tema.E(60), largura, Tema.E(24)), Tema.Fumaca, linha);
 
@@ -328,7 +366,13 @@ namespace TrainerSteelArtery
         {
             if (m.Msg == TeclaDeAtalho)
             {
-                MostrarOuEsconder();
+                if (WindowState != FormWindowState.Minimized && GetForegroundWindow() == Handle) Esconder();
+                else Mostrar();
+                return;
+            }
+            if (m.Msg == Programa.PedidoDeMostrar)
+            {
+                Mostrar();
                 return;
             }
             base.WndProc(ref m);
@@ -340,21 +384,19 @@ namespace TrainerSteelArtery
             }
         }
 
-        void MostrarOuEsconder()
+        void Esconder()
         {
-            if (WindowState != FormWindowState.Minimized && GetForegroundWindow() == Handle)
-            {
-                TopMost = false;
-                WindowState = FormWindowState.Minimized;
-                IntPtr janela = jogo.JanelaDoJogo;
-                if (janela != IntPtr.Zero) SetForegroundWindow(janela);
-            }
-            else
-            {
-                WindowState = FormWindowState.Normal;
-                TopMost = true;
-                Activate();
-            }
+            TopMost = false;
+            WindowState = FormWindowState.Minimized;
+            IntPtr janela = jogo.JanelaDoJogo;
+            if (janela != IntPtr.Zero) SetForegroundWindow(janela);
+        }
+
+        void Mostrar()
+        {
+            WindowState = FormWindowState.Normal;
+            TopMost = conectado;
+            Activate();
         }
 
         protected override CreateParams CreateParams

@@ -12,11 +12,12 @@ if [ ! -d "$REF" ]; then
     mkdir -p "$REF"
     unzip -q /tmp/$PACOTE.zip -d "$REF"
 fi
-mcs -nologo -nostdlib -noconfig -lib:"$REF/build/.NETFramework/v4.5" -langversion:5 -target:winexe -optimize+ -out:TrainerSteelArtery.exe \
+mcs -nologo -nostdlib -noconfig -lib:"$REF/build/.NETFramework/v4.5" -langversion:5 -target:winexe -platform:x64 -optimize+ -out:TrainerSteelArtery.exe \
     -win32icon:app/icone.ico \
     -r:mscorlib.dll -r:System.dll -r:System.Core.dll -r:System.Drawing.dll -r:System.Windows.Forms.dll -r:Accessibility.dll \
-    -resource:lua/luasteam.lua,luasteam.lua \
+    -resource:lua/anexar.lua,anexar.lua \
     -resource:lua/trainer_sa/init.lua,init.lua \
     -resource:lua/trainer_sa/cheats.lua,cheats.lua \
     -resource:lua/trainer_sa/bridge.lua,bridge.lua \
+    -resource:nativo/ponte.dll,ponte.dll \
     app/*.cs

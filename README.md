@@ -4,12 +4,13 @@ Trainer para **Steel Artery: Train City Builder** (versão 1.0.6). É um único 
 
 ## Usar
 
-1. Baixe [TrainerSteelArtery-2.0.1.zip](download/TrainerSteelArtery-2.0.1.zip?raw=1) e extraia o `.exe` onde quiser.
-2. Deixe a Steam aberta e o jogo fechado.
-3. Abra `TrainerSteelArtery.exe` e clique em **Abrir jogo**.
-4. Carregue uma partida. **F10** mostra ou esconde a janela por cima do jogo.
+1. Baixe [TrainerSteelArtery-2.1.zip](download/TrainerSteelArtery-2.1.zip?raw=1) e extraia o `.exe` onde quiser.
+2. Abra `TrainerSteelArtery.exe` antes ou depois do jogo. Ele encontra o jogo sozinho, mesmo aberto pela Steam.
+3. Carregue uma partida. **F10** mostra ou esconde a janela por cima do jogo.
 
-Se o trainer não achar o jogo sozinho, ele pede para você escolher o `.exe` do jogo. Se a primeira versão do trainer ainda estiver instalada, ele a remove.
+O botão **Abrir jogo** abre o jogo pela Steam. Se o seu jogo estiver em outro lugar, clique em **Escolher .exe** uma vez: o trainer guarda a escolha.
+
+Dá para fechar e abrir o trainer com o jogo aberto. Se a primeira versão do trainer ainda estiver instalada, ele a remove.
 
 Para desinstalar, apague o `.exe` e a pasta `%LOCALAPPDATA%\TrainerSteelArtery`.
 
@@ -52,10 +53,11 @@ Para desinstalar, apague o `.exe` e a pasta `%LOCALAPPDATA%\TrainerSteelArtery`.
 
 ## Como funciona
 
-O jogo é escrito em Lua e carrega o módulo `luasteam` ao iniciar. O trainer abre o jogo com a variável `LUA_PATH` apontando para a própria pasta, então o jogo acha primeiro `lua/luasteam.lua`, que instala as funções e em seguida carrega o módulo verdadeiro. A janela e o jogo conversam por dois arquivos de texto nessa pasta.
+O jogo é escrito em Lua e roda no LÖVE. Quando encontra o jogo aberto, o trainer registra um gancho de mensagens (`SetWindowsHookEx`) na janela dele, e o Windows carrega uma pequena DLL dentro do jogo. Ela roda `lua/anexar.lua`, que liga as funções. Depois disso, a janela e o jogo conversam por dois arquivos de texto em `%LOCALAPPDATA%\TrainerSteelArtery\sessao`. Nenhum arquivo do jogo é alterado.
 
 - `app/`: a janela, em C#
+- `nativo/`: a DLL, em C
 - `lua/trainer_sa/cheats.lua`: as funções
 - `lua/trainer_sa/bridge.lua`: a conversa com a janela
 
-Para compilar, rode `compilar.bat` no Windows ou `compilar.sh` no Linux com Mono.
+Para compilar, rode `compilar.bat` no Windows ou `compilar.sh` no Linux com Mono. A DLL já vem pronta; `nativo/compilar.sh` a refaz.

@@ -1,12 +1,13 @@
 -- Conversa com a janela do trainer por dois arquivos na pasta da sessão:
---   comandos.txt  a janela acrescenta linhas "número ação id"
+--   comandos.txt  a janela acrescenta linhas "número ação id"; o número só
+--                 aumenta, mesmo entre uma abertura da janela e outra
 --   estado.txt    o jogo reescreve com a situação atual
 local M = {}
 
 local POLL_SECONDS = 0.1
 local STATE_SECONDS = 1
 
-local folder = os.getenv('TRAINER_SA_PASTA')
+local folder
 local poll_timer = 0
 local state_timer = STATE_SECONDS
 local last_command = 0
@@ -16,8 +17,12 @@ local function path(name)
     return folder .. '/' .. name
 end
 
+function M.open(new_folder)
+    folder = new_folder
+    last_state = nil
+end
+
 function M.log(message)
-    if not folder then return end
     local file = io.open(path('erros.txt'), 'a')
     if not file then return end
     file:write(os.date('%Y-%m-%d %H:%M:%S '), tostring(message), '\n')
@@ -59,8 +64,6 @@ function M.report_failure()
 end
 
 function M.update(dt, cheats)
-    if not folder then return end
-
     poll_timer = poll_timer + dt
     state_timer = state_timer + dt
     if poll_timer < POLL_SECONDS then return end
