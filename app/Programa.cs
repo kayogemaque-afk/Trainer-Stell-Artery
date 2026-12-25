@@ -7,7 +7,7 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Trainer Steel Artery")]
 [assembly: AssemblyProduct("Trainer Steel Artery")]
-[assembly: AssemblyVersion("2.0.0.0")]
+[assembly: AssemblyVersion("2.0.1.0")]
 
 namespace TrainerSteelArtery
 {
