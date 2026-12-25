@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
@@ -12,6 +13,7 @@ namespace TrainerSteelArtery
         public const int Largura = 1064, AlturaMaxima = 640;
         const int Topo = 104, Rodape = 46, Margem = 24;
         const int AlturaLinha = 56, AlturaTitulo = 36;
+        static readonly string Versao = Assembly.GetExecutingAssembly().GetName().Version.ToString(3);
         const string AvisoConquistas = "As conquistas continuam valendo com o trainer ligado.";
 
         readonly Jogo jogo = new Jogo();
@@ -345,6 +347,8 @@ namespace TrainerSteelArtery
             int x = Tema.E(118);
             int largura = Tema.E(Largura - Margem - 150 - 10 - 130 - 20) - x;
             TextRenderer.DrawText(g, "Trainer Steel Artery", Tema.Titulo, new Rectangle(x, Tema.E(24), largura, Tema.E(36)), Tema.Vapor, linha);
+            int fimDoTitulo = x + TextRenderer.MeasureText(g, "Trainer Steel Artery", Tema.Titulo, new Size(largura, Tema.E(36)), linha).Width;
+            TextRenderer.DrawText(g, Versao, Tema.Nome, new Point(fimDoTitulo + Tema.E(10), Tema.E(33)), Tema.Fumaca, linha);
             TextRenderer.DrawText(g, texto, Tema.Nome, new Rectangle(x, Tema.E(60), largura, Tema.E(24)), Tema.Fumaca, linha);
 
             foreach (KeyValuePair<string, Point> t in titulos)

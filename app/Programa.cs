@@ -7,7 +7,9 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Trainer Steel Artery")]
 [assembly: AssemblyProduct("Trainer Steel Artery")]
-[assembly: AssemblyVersion("2.1.0.0")]
+// Versionamento semântico. Ao mudar, atualize também CHANGELOG.md.
+[assembly: AssemblyVersion("2.2.0")]
+[assembly: AssemblyInformationalVersion("2.2.0")]
 
 namespace TrainerSteelArtery
 {

@@ -4,7 +4,7 @@ Trainer para **Steel Artery: Train City Builder** (versão 1.0.6). É um único 
 
 ## Usar
 
-1. Baixe [TrainerSteelArtery-2.1.zip](download/TrainerSteelArtery-2.1.zip?raw=1) e extraia o `.exe` onde quiser.
+1. Baixe [TrainerSteelArtery-2.2.0.zip](download/TrainerSteelArtery-2.2.0.zip?raw=1) e extraia o `.exe` onde quiser.
 2. Abra `TrainerSteelArtery.exe` antes ou depois do jogo. Ele encontra o jogo sozinho, mesmo aberto pela Steam.
 3. Carregue uma partida. **F10** mostra ou esconde a janela por cima do jogo.
 
@@ -61,3 +61,5 @@ O jogo é escrito em Lua e roda no LÖVE. Quando encontra o jogo aberto, o train
 - `lua/trainer_sa/bridge.lua`: a conversa com a janela
 
 Para compilar, rode `compilar.bat` no Windows ou `compilar.sh` no Linux com Mono. A DLL já vem pronta; `nativo/compilar.sh` a refaz.
+
+O histórico de versões está em [CHANGELOG.md](CHANGELOG.md).
