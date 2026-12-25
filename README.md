@@ -4,9 +4,10 @@ Trainer para **Steel Artery: Train City Builder** (versão 1.0.6). É um único 
 
 ## Usar
 
-1. Deixe a Steam aberta e o jogo fechado.
-2. Abra `TrainerSteelArtery.exe` e clique em **Abrir jogo**.
-3. Carregue uma partida. **F10** mostra ou esconde a janela por cima do jogo.
+1. Baixe [TrainerSteelArtery.zip](download/TrainerSteelArtery.zip?raw=1) e extraia o `.exe` onde quiser.
+2. Deixe a Steam aberta e o jogo fechado.
+3. Abra `TrainerSteelArtery.exe` e clique em **Abrir jogo**.
+4. Carregue uma partida. **F10** mostra ou esconde a janela por cima do jogo.
 
 Se o trainer não achar o jogo sozinho, ele pede para você escolher o `.exe` do jogo. Se a primeira versão do trainer ainda estiver instalada, ele a remove.
 

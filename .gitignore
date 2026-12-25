@@ -1,3 +1,4 @@
 backup-saves/
 *.zip
+!download/*.zip
 *.exe
